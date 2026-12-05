@@ -1,7 +1,7 @@
-import { calculateDebtRemaining, DIRECT_EXPENSE_PARENT_CATEGORY_NAME, groupReimbursementItems, MeowneyRepository } from './data-layer.js?v=66';
-import { incomeExpenseAmount, parentCategoryBreakdown, runTransactionQuery, subcategorySummary } from './query-logic.js?v=66';
-import { calculateClaimAmount, calculateExpression, updateExpression } from './calculator.js?v=66';
-import { createBackup, exportTransactionsCsv, parseBackupText, planCsvImport } from './backup-format.js?v=66';
+import { calculateDebtRemaining, DIRECT_EXPENSE_PARENT_CATEGORY_NAME, groupReimbursementItems, MeowneyRepository } from './data-layer.js?v=67';
+import { incomeExpenseAmount, parentCategoryBreakdown, runTransactionQuery, subcategorySummary } from './query-logic.js?v=67';
+import { calculateClaimAmount, calculateExpression, updateExpression } from './calculator.js?v=67';
+import { createBackup, exportTransactionsCsv, parseBackupText, planCsvImport } from './backup-format.js?v=67';
 
 const DEFAULT_CLAIM_RATIO_PRESETS = [66, 100];
 
@@ -1791,8 +1791,13 @@ function initialiseEvents() {
   $('#fill-debt-remaining').addEventListener('click', () => {
     const source = state.transactions.find((item) => item.id === state.form?.id);
     if (!source) return;
-    $('#debt-settlement-amount').value = String(calculateDebtRemaining(source, state.transactions));
-    $('#debt-settlement-amount').focus();
+    const input = $('#debt-settlement-amount');
+    input.value = String(calculateDebtRemaining(source, state.transactions));
+    input.blur();
+    clearFormValidation();
+    const next = state.form.settlementAccountId ? $('#save-debt-settlement') : $('#debt-settlement-accounts');
+    next.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (next instanceof HTMLButtonElement) next.focus({ preventScroll: true });
   });
   $('#save-as-template').addEventListener('click', saveCurrentFormAsTemplate);
   $('#delete-transaction').addEventListener('click', showDeleteConfirm);

@@ -45,6 +45,7 @@ export async function runStage8Tests() {
     assert(queryLogic.includes("!['expense', 'income'].includes(transaction.type)") && queryLogic.includes("transaction.debtDirection === 'receivable'"), '借貸仍可能重複計入收入支出。');
     assert(app.includes('renderDebtOverview()') && app.includes('saveDebtSettlement'), '借貸摘要或結清操作未接上。');
     assert(html.includes('id="fill-debt-remaining"') && app.includes('借入後帳戶增加') && app.includes('借出後帳戶減少'), '獨立借貸缺少明確現金流說明或快速結清。');
+    assert(!app.includes("$('#debt-settlement-amount').focus()") && app.includes('input.blur();'), '「填入全部」後不應把焦點移到金額輸入框，否則手機會跳出數字鍵盤。');
     assert(!html.includes('<details id="more-options"') && !html.includes('<summary>更多設定') && !html.includes('id="more-options"'), '交易詳細設定不應再有額外的「更多設定」包裹層，欠款狀態應直接置於表單底部。');
     assert(app.includes("transaction.type !== 'debt-settlement'") && app.includes('查看／刪除'), '結清紀錄仍可能重複顯示備註或缺少可理解的操作提示。');
     assert(html.includes('id="debt-settlement-summary"') && app.includes("$('#number-pad').hidden = debtSettlementReadOnly") && app.includes("$('#quick-entry-panel').hidden = debtSettlementReadOnly"), '結清明細仍顯示無法操作的交易輸入控制項。');
