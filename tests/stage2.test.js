@@ -7,6 +7,7 @@ import {
   deleteDatabase,
   groupReimbursementItems,
 } from '../data-layer.js';
+import { incomeExpenseAmount } from '../query-logic.js';
 
 const testResults = [];
 
@@ -155,6 +156,32 @@ export async function runStage2Tests() {
       assert(batch.reimbursement.note.includes('烘衣服 3 筆（NT$ 125）') && batch.reimbursement.note.includes('文具（NT$ 30）') && batch.reimbursement.note.includes('郵資（NT$ 20）') && !batch.reimbursement.note.includes('第一次'), '報銷備註沒有依子類別合併列出項目。');
       await repository.deleteTransaction(batch.reimbursement.id);
       for (const expense of [laundryA, laundryB, laundryC, otherA, otherB]) await repository.deleteTransaction(expense.id);
+    });
+
+    await test('有欠款的支出可預計請款：別人欠我以自己負擔部分、我欠別人以全額為請款基準', async () => {
+      const debtAccount = await repository.createAccount({ name: '欠款請款測試帳戶', initialBalance: 5000 });
+      const base = { type: 'expense', accountId: debtAccount.id, parentCategoryId: food.id, subcategoryId: meal.id, isPlannedClaim: true, date: '2026-12-01', time: '09:00' };
+      const payable = await repository.createTransaction({ ...base, amount: 1000, debtDirection: 'payable', debtAmount: 600, note: '先付 400 還欠 600' });
+      const receivable = await repository.createTransaction({ ...base, amount: 1000, debtDirection: 'receivable', debtAmount: 400, note: '朋友欠我 400' });
+      const receivablePartial = await repository.createTransaction({ ...base, amount: 1000, claimRatio: 66, debtDirection: 'receivable', debtAmount: 400, note: '朋友欠我 400 比例 66' });
+      await rejects(() => repository.createTransaction({ ...base, amount: 300, debtDirection: 'receivable', debtAmount: 300, note: '全額由朋友出' }), DataValidationError);
+      assert(payable.isPlannedClaim && receivable.isPlannedClaim, '有欠款的支出仍無法標記預計請款。');
+      const balanceBefore = await repository.getAccountBalance(debtAccount.id);
+      const batch = await repository.createBatchReimbursement([payable.id, receivable.id, receivablePartial.id], '', '2026-12-02', '09:00');
+      const amounts = batch.reimbursement.reimbursementAmountsByExpenseId;
+      assert(amounts[payable.id] === 1000, '我欠別人應以全額 1000 為請款基準。');
+      assert(amounts[receivable.id] === 600 && amounts[receivablePartial.id] === 390, '別人欠我應以自己負擔的 600 為基準（66% 捨去到十位為 390）。');
+      assert(batch.reimbursement.amount === 1990 && await repository.getAccountBalance(debtAccount.id) === balanceBefore + 1990, '合併報銷總額或入帳金額錯誤。');
+      const all = await repository.listTransactions();
+      const stat = (id) => incomeExpenseAmount(all.find((transaction) => transaction.id === id), all);
+      assert(stat(payable.id) === 0 && stat(receivable.id) === 0 && stat(receivablePartial.id) === 210, '統計支出沒有以「自己負擔 − 已請款」計算，可能重複扣除欠款部分。');
+      await repository.createDebtSettlement(payable.id, { amount: 600, accountId: debtAccount.id, date: '2026-12-03', time: '09:00', note: payable.note });
+      assert(calculateDebtRemaining(payable, await repository.listTransactions()) === 0, '已請款的欠款支出仍應可正常登記還款。');
+      const updated = await repository.updateExpenseWithReimbursement(receivable.id, { note: '朋友欠我 400（已改備註）' }, { enabled: true });
+      assert(updated.reimbursement.reimbursementAmountsByExpenseId[receivable.id] === 600, '編輯合併報銷中的欠款支出後請款金額錯誤。');
+      await repository.deleteTransaction(batch.reimbursement.id);
+      const marked = await repository.markPlannedClaims([payable.id]);
+      assert(marked.length === 0, '已恢復為預計請款的支出不應重複標記。');
     });
 
     await test('合併請款依各項目的請款比例計算金額，100% 精確全額、其餘無條件捨去到十位', async () => {

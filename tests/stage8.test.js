@@ -99,7 +99,7 @@ export async function runStage8Tests() {
   });
   await test('報銷收入不計收入，原始支出只計未報銷差額', async () => {
     const [app, html, queryLogic, requirements] = await Promise.all([read('app.js'), read('index.html'), read('query-logic.js'), read('PROJECT_REQUIREMENTS.md')]);
-    assert(queryLogic.includes('Math.max(transaction.amount - reimbursement.amount, 0)') && queryLogic.includes('statisticalAmount: incomeExpenseAmount(transaction, transactions)'), '部分報銷沒有計算未報銷差額。');
+    assert(queryLogic.includes('Math.max(ownShare - reimbursement.amount, 0)') && queryLogic.includes('Math.max(ownShare - claimed, 0)') && queryLogic.includes('statisticalAmount: incomeExpenseAmount(transaction, transactions)'), '部分報銷沒有以自己負擔的金額計算未報銷差額。');
     assert(queryLogic.includes('current.amount += amount') && queryLogic.includes('total + incomeExpenseAmount(transaction)'), '未報銷差額沒有套用到類別統計。');
     assert(app.includes('incomeExpenseAmount(transaction, state.transactions)'), '交易紀錄的日期淨額沒有使用報銷差額。');
     assert(app.includes('已請款 -${currency(claimed)}') && app.includes('function transactionClaimNoteMarkup'), '部分報銷的查詢明細沒有說明原始金額與已請款金額。');

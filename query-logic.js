@@ -32,17 +32,17 @@ export function incomeExpenseAmount(transaction, transactions = []) {
   if (Number.isFinite(transaction.statisticalAmount)) return transaction.statisticalAmount;
   if (!['expense', 'income'].includes(transaction.type)) return 0;
   if (transaction.isReimbursement === true) return 0;
-  if (transaction.type === 'expense' && transaction.debtDirection === 'receivable') {
-    return Math.max(transaction.amount - Number(transaction.debtAmount || 0), 0);
-  }
-  if (transaction.type !== 'expense' || !transaction.reimbursementTransactionId) return transaction.amount;
+  const ownShare = transaction.type === 'expense' && transaction.debtDirection === 'receivable'
+    ? Math.max(Math.round((transaction.amount - Number(transaction.debtAmount || 0)) * 100) / 100, 0)
+    : transaction.amount;
+  if (transaction.type !== 'expense' || !transaction.reimbursementTransactionId) return ownShare;
   const reimbursement = transactions.find((item) => item.id === transaction.reimbursementTransactionId && item.isReimbursement === true);
   if (!reimbursement) return 0;
   if (reimbursement.isBatchReimbursement === true) {
     const claimed = Number(reimbursement.reimbursementAmountsByExpenseId?.[transaction.id] ?? 0);
-    return Math.max(transaction.amount - claimed, 0);
+    return Math.max(ownShare - claimed, 0);
   }
-  return Math.max(transaction.amount - reimbursement.amount, 0);
+  return Math.max(ownShare - reimbursement.amount, 0);
 }
 
 export function isExcludedFromIncomeExpense(transaction, transactions = []) {

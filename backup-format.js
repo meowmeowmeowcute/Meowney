@@ -1,5 +1,5 @@
-import { DIRECT_EXPENSE_PARENT_CATEGORY_NAME } from './data-layer.js?v=67';
-import { calculateClaimAmount } from './calculator.js?v=67';
+import { DIRECT_EXPENSE_PARENT_CATEGORY_NAME } from './data-layer.js?v=68';
+import { claimableExpenseAmount } from './calculator.js?v=68';
 
 export const BACKUP_FORMAT = 'meowney-backup';
 export const BACKUP_VERSION = 1;
@@ -33,7 +33,7 @@ function reimbursementSourceIds(transaction) {
 
 // 每個原支出依其「請款比例」個別計算可請款金額，回傳合計；用於驗證合併報銷金額是否正確。
 function batchReimbursementTotal(expenses) {
-  return expenses.reduce((sum, expense) => sum + calculateClaimAmount(expense.amount, expense.claimRatio ?? 100), 0);
+  return expenses.reduce((sum, expense) => sum + claimableExpenseAmount(expense), 0);
 }
 function requireUnique(records, label) {
   const ids = new Set();
@@ -158,12 +158,12 @@ function validateBackupData(data) {
       const expenses = sourceIds.map((sourceId) => transactionsById.get(sourceId));
       if (expenses.some((expense) => !expense || expense.type !== 'expense' || expense.isPlannedClaim === true || expense.claimBatchId || expense.claimNote || expense.reimbursementTransactionId !== transaction.id) || transaction.parentCategoryId || transaction.subcategoryId) fail('報銷交易與原支出關聯錯誤。');
       if (isBatch) {
-        if (expenses.some((expense) => expense.accountId !== transaction.accountId) || transaction.amount !== batchReimbursementTotal(expenses)) fail('合併報銷關聯或金額錯誤。');
+        if (transaction.amount !== batchReimbursementTotal(expenses)) fail('合併報銷關聯或金額錯誤。');
         const breakdown = transaction.reimbursementAmountsByExpenseId;
         if (!isObject(breakdown) || Object.keys(breakdown).length !== sourceIds.length) fail('合併報銷各項目請款金額明細錯誤。');
         for (const expense of expenses) {
           const claimed = breakdown[expense.id];
-          if (!Number.isFinite(claimed) || claimed < 0 || claimed !== calculateClaimAmount(expense.amount, expense.claimRatio ?? 100)) fail('合併報銷各項目請款金額明細錯誤。');
+          if (!Number.isFinite(claimed) || claimed < 0 || claimed !== claimableExpenseAmount(expense)) fail('合併報銷各項目請款金額明細錯誤。');
         }
       } else {
         const [expense] = expenses;
@@ -175,7 +175,7 @@ function validateBackupData(data) {
       if (transaction.type !== 'expense' || transaction.isReimbursement === true || transaction.isPlannedClaim === true || transaction.claimBatchId || transaction.claimNote || !reimbursement || reimbursement.isReimbursement !== true || !reimbursementSourceIds(reimbursement).includes(transaction.id)) fail('支出報銷關聯錯誤。');
     }
     if (transaction.type === 'expense' && transaction.debtDirection) {
-      if (!transaction.note || transaction.debtAmount > transaction.amount || transaction.isPlannedClaim || transaction.reimbursementTransactionId || transaction.isDebtSettlement === true) fail('欠款支出資料錯誤。');
+      if (!transaction.note || transaction.debtAmount > transaction.amount || transaction.isDebtSettlement === true) fail('欠款支出資料錯誤。');
     } else if (transaction.type === 'debt') {
       if (!transaction.debtDirection || transaction.debtAmount !== transaction.amount || !transaction.note || transaction.debtSourceId || transaction.isDebtSettlement === true) fail('獨立借貸資料錯誤。');
     } else if (transaction.type === 'debt-settlement') {
@@ -367,7 +367,7 @@ function parseCsvRecords(fileText) {
       }
       if (record.reimbursementExpenseIds.length && (record.type !== 'income' || hasCsvCategoryReferences(record))) fail(`CSV 第 ${line} 列的報銷關聯欄位錯誤。`);
       if (record.type === 'expense' && record.debtDirection) {
-        if (!['payable', 'receivable'].includes(record.debtDirection) || !Number.isFinite(record.debtAmount) || record.debtAmount <= 0 || record.debtAmount > record.amount || !record.note || record.isPlannedClaim || record.reimbursementExpenseIds.length) fail(`CSV 第 ${line} 列的欠款支出欄位錯誤。`);
+        if (!['payable', 'receivable'].includes(record.debtDirection) || !Number.isFinite(record.debtAmount) || record.debtAmount <= 0 || record.debtAmount > record.amount || !record.note || record.reimbursementExpenseIds.length) fail(`CSV 第 ${line} 列的欠款支出欄位錯誤。`);
       } else if (record.type === 'debt') {
         if (!['payable', 'receivable'].includes(record.debtDirection) || record.debtAmount !== record.amount || !record.note || record.debtSourceId || hasCsvCategoryReferences(record)) fail(`CSV 第 ${line} 列的獨立借貸欄位錯誤。`);
       } else if (record.type === 'debt-settlement') {
@@ -387,7 +387,7 @@ function parseCsvRecords(fileText) {
   for (const record of records) {
     if (!record.reimbursementExpenseIds.length) continue;
     const expenses = record.reimbursementExpenseIds.map((sourceId) => recordsById.get(sourceId));
-    if (expenses.some((expense) => !expense || expense.type !== 'expense' || expense.isPlannedClaim || expense.reimbursementTransactionId || expense.accountName !== record.accountName || (expense.accountId && record.accountId && expense.accountId !== record.accountId))) {
+    if (expenses.some((expense) => !expense || expense.type !== 'expense' || expense.isPlannedClaim || expense.reimbursementTransactionId || (!record.isBatchReimbursement && (expense.accountName !== record.accountName || (expense.accountId && record.accountId && expense.accountId !== record.accountId))))) {
       fail(`CSV 第 ${record.line} 列的報銷原支出關聯錯誤。`);
     }
     if (record.isBatchReimbursement) {

@@ -228,6 +228,39 @@ export async function runStage7Tests() {
       }
     });
 
+    await test('跨帳戶合併報銷與含欠款的預計請款可安全匯出並經 JSON／CSV 重新匯入', async () => {
+      const sourceName = `meowney-stage7-cross-source-${crypto.randomUUID()}`;
+      const targetName = `meowney-stage7-cross-target-${crypto.randomUUID()}`;
+      let source;
+      let target;
+      try {
+        source = await MeowneyRepository.open({ databaseName: sourceName });
+        target = await MeowneyRepository.open({ databaseName: targetName });
+        const crossCash = await source.createAccount({ name: '現金', initialBalance: 0 });
+        const crossPost = await source.createAccount({ name: '郵局', initialBalance: 0 });
+        const crossFood = await source.createParentCategory({ name: '吃喝' });
+        const crossMeal = await source.createSubcategory({ parentCategoryId: crossFood.id, name: '餐飲' });
+        const base = { type: 'expense', parentCategoryId: crossFood.id, subcategoryId: crossMeal.id, isPlannedClaim: true, date: '2026-12-01', time: '09:00' };
+        const owed = await source.createTransaction({ ...base, amount: 1000, accountId: crossCash.id, debtDirection: 'receivable', debtAmount: 400, note: '朋友欠我 400' });
+        const plain = await source.createTransaction({ ...base, amount: 120, accountId: crossPost.id, time: '09:05' });
+        const batch = await source.createBatchReimbursement([owed.id, plain.id], '跨帳戶備份測試', '2026-12-02', '09:00', crossPost.id);
+        assert(batch.reimbursement.amount === 720, `跨帳戶合併報銷應為 600+120=720，實際為 ${batch.reimbursement.amount}`);
+        const snapshot = await source.getSnapshot();
+        const jsonCheck = validateBackup(createBackup(snapshot));
+        assert(jsonCheck.valid, `跨帳戶或含欠款的合併報銷 JSON 備份未通過驗證：${jsonCheck.error}`);
+        const plan = planCsvImport(exportTransactionsCsv(snapshot.transactions), await target.getSnapshot());
+        assert(plan.valid, `跨帳戶或含欠款的合併報銷 CSV 無法建立匯入計畫：${plan.error}`);
+        await target.importCsvPlan(plan.plan);
+        const importedBatch = (await target.listTransactions()).find((transaction) => transaction.id === batch.reimbursement.id);
+        assert(importedBatch?.amount === 720 && importedBatch.reimbursementAmountsByExpenseId?.[owed.id] === 600, 'CSV 匯入後合併報銷金額或欠款支出的請款明細錯誤。');
+      } finally {
+        source?.close();
+        target?.close();
+        await deleteDatabase(sourceName);
+        await deleteDatabase(targetName);
+      }
+    });
+
     await test('獨立借貸與部分結清可安全匯出及匯入 JSON、CSV', async () => {
       const debtTargetName = `meowney-stage7-debt-${crypto.randomUUID()}`;
       let debtTarget;

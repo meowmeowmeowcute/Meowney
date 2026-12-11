@@ -3,7 +3,7 @@
  * 所有餘額皆由帳戶初始餘額與交易重新計算，不會寫入可失真的快取餘額。
  */
 
-import { calculateClaimAmount } from './calculator.js?v=67';
+import { claimableExpenseAmount, ownShareAmount } from './calculator.js?v=68';
 
 export const DATABASE_NAME = 'meowney-ledger';
 export const DATABASE_VERSION = 1;
@@ -221,7 +221,7 @@ async function buildNormalTransaction(stores, input, type, existing = null) {
   if (debtDirection) {
     requireDebtDirection(debtDirection);
     if (debtAmount > base.amount) throw new DataValidationError('欠款或待收金額不可大於支出金額。');
-    if (isPlannedClaim) throw new DataValidationError('欠款支出不可同時標記預計請款。');
+    if (isPlannedClaim && debtDirection === 'receivable' && debtAmount >= base.amount) throw new DataValidationError('別人欠全部金額時自己沒有負擔，無法預計請款。');
   }
   const transaction = {
     ...base,
@@ -372,11 +372,12 @@ export function groupReimbursementItems(expenses, amountsByExpenseId = null) {
     const label = byCategory
       ? expense.subcategoryNameSnapshot || '支出'
       : expense.note?.trim() || expense.subcategoryNameSnapshot || expense.parentCategoryNameSnapshot || '支出';
-    const claimed = Number(amountsByExpenseId?.[expense.id] ?? expense.amount);
+    const share = ownShareAmount(expense);
+    const claimed = Number(amountsByExpenseId?.[expense.id] ?? share);
     const group = groups.get(key) || { key, label, ids: [], count: 0, originalAmount: 0, claimedAmount: 0, firstDate: expense.date, lastDate: expense.date };
     group.ids.push(expense.id);
     group.count += 1;
-    group.originalAmount += expense.amount;
+    group.originalAmount += share;
     group.claimedAmount += claimed;
     if (expense.date < group.firstDate) group.firstDate = expense.date;
     if (expense.date > group.lastDate) group.lastDate = expense.date;
@@ -439,7 +440,7 @@ function buildReimbursementTransaction(expense, input = {}, existing = null) {
 // 每個原支出依其「請款比例」個別計算可請款金額（比例 100% 為原始金額，其餘無條件捨去到十位），
 // 合併報銷的總金額永遠等於這些個別金額的合計，而不是原支出金額的合計。
 function batchReimbursementAmounts(expenses) {
-  const amountsByExpenseId = Object.fromEntries(expenses.map((expense) => [expense.id, calculateClaimAmount(expense.amount, expense.claimRatio ?? 100)]));
+  const amountsByExpenseId = Object.fromEntries(expenses.map((expense) => [expense.id, claimableExpenseAmount(expense)]));
   const total = Object.values(amountsByExpenseId).reduce((sum, value) => sum + value, 0);
   return { amountsByExpenseId, total };
 }
@@ -690,7 +691,7 @@ async function validateReimbursementLink(stores, transaction) {
       if (expense.type !== 'expense' || expense.isPlannedClaim === true || expense.claimBatchId || expense.claimNote || expense.reimbursementTransactionId !== transaction.id) {
         throw new DataValidationError('CSV 報銷與原支出不一致。');
       }
-      if (isBatch ? expense.accountId !== transaction.accountId : expense.accountId !== transaction.accountId || expense.date !== transaction.date || expense.time !== transaction.time) {
+      if (!isBatch && (expense.accountId !== transaction.accountId || expense.date !== transaction.date || expense.time !== transaction.time)) {
         throw new DataValidationError('CSV 報銷與原支出不一致。');
       }
       expenses.push(expense);
@@ -965,7 +966,6 @@ export class MeowneyRepository {
       const existing = await mustGet(stores.transactions, id, '支出');
       if (existing.type !== 'expense' || existing.isReimbursement === true) throw new DataValidationError('只有一般支出可以設定報銷。');
       const expense = await buildNormalTransaction(stores, { ...existing, ...input }, 'expense', existing);
-      if (enabled && expense.debtDirection) throw new DataValidationError('欠款支出不可同時設定報銷。');
       const linkedSettlements = (await requestAsPromise(stores.transactions.getAll()))
         .filter((candidate) => candidate.type === 'debt-settlement' && candidate.debtSourceId === existing.id);
       if (linkedSettlements.length && (!expense.debtDirection || expense.debtDirection !== existing.debtDirection)) {
@@ -979,9 +979,10 @@ export class MeowneyRepository {
       if (existingReimbursement && (existingReimbursement.isReimbursement !== true || !reimbursementSourceIds(existingReimbursement).includes(existing.id))) {
         throw new DataValidationError('報銷連動資料錯誤，請先備份後再重試。');
       }
+      if (enabled && expense.debtDirection && existingReimbursement?.isBatchReimbursement !== true) throw new DataValidationError('欠款支出不可同時設定報銷。');
       if (existingReimbursement?.isBatchReimbursement === true) {
         if (!enabled) throw new DataValidationError('此支出已包含在合併報銷，請先刪除合併報銷事項。');
-        if (expense.accountId !== existingReimbursement.accountId) throw new DataValidationError('已包含在合併報銷的支出不可變更帳戶。');
+        if (expense.accountId !== existing.accountId) throw new DataValidationError('已包含在合併報銷的支出不可變更帳戶。');
         const linkedExpense = { ...expense, isPlannedClaim: false, claimBatchId: null, claimNote: null, reimbursementTransactionId: existingReimbursement.id };
         const sources = [];
         for (const sourceId of reimbursementSourceIds(existingReimbursement)) {
@@ -1043,7 +1044,7 @@ export class MeowneyRepository {
       const updated = [];
       for (const id of new Set(transactionIds)) {
         const transaction = await mustGet(transactions, id, '支出');
-        if (transaction.type !== 'expense' || transaction.debtDirection || transaction.reimbursementTransactionId) {
+        if (transaction.type !== 'expense' || transaction.reimbursementTransactionId || ownShareAmount(transaction) <= 0) {
           throw new DataValidationError('選取項目已變更，請重新查詢後再試。');
         }
         if (transaction.isPlannedClaim === true) continue;

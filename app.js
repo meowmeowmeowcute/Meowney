@@ -1,7 +1,7 @@
-import { calculateDebtRemaining, DIRECT_EXPENSE_PARENT_CATEGORY_NAME, groupReimbursementItems, MeowneyRepository } from './data-layer.js?v=67';
-import { incomeExpenseAmount, parentCategoryBreakdown, runTransactionQuery, subcategorySummary } from './query-logic.js?v=67';
-import { calculateClaimAmount, calculateExpression, updateExpression } from './calculator.js?v=67';
-import { createBackup, exportTransactionsCsv, parseBackupText, planCsvImport } from './backup-format.js?v=67';
+import { calculateDebtRemaining, DIRECT_EXPENSE_PARENT_CATEGORY_NAME, groupReimbursementItems, MeowneyRepository } from './data-layer.js?v=68';
+import { incomeExpenseAmount, parentCategoryBreakdown, runTransactionQuery, subcategorySummary } from './query-logic.js?v=68';
+import { calculateClaimAmount, calculateExpression, claimableExpenseAmount, ownShareAmount, updateExpression } from './calculator.js?v=68';
+import { createBackup, exportTransactionsCsv, parseBackupText, planCsvImport } from './backup-format.js?v=68';
 
 const DEFAULT_CLAIM_RATIO_PRESETS = [66, 100];
 
@@ -205,9 +205,10 @@ function transactionNoteMarkup(transaction) {
 // 原始金額不因請款而消失：這裡只附加「已請款多少」的提示，實際列出的金額仍是原始金額。
 function transactionClaimNoteMarkup(transaction) {
   if (transaction.type !== 'expense' || !transaction.reimbursementTransactionId) return '';
+  const base = ownShareAmount(transaction);
   const effective = incomeExpenseAmount(transaction, state.transactions);
-  if (effective >= transaction.amount) return '';
-  const claimed = transaction.amount - effective;
+  if (effective >= base) return '';
+  const claimed = base - effective;
   return `<small class="transaction-note transaction-claim-note">已請款 -${currency(claimed)}</small>`;
 }
 
@@ -237,7 +238,7 @@ function queryTransactionRowMarkup(transaction) {
   return `<div class="query-row"><div><b>${escapeHTML(transactionTitle(transaction))}</b><span>${escapeHTML(transaction.date)} · ${escapeHTML(transaction.accountName)} · ${escapeHTML(transaction.time)}</span>${transactionNoteMarkup(transaction)}${transactionClaimNoteMarkup(transaction)}</div><strong class="${transaction.type}">${transactionAmountText(transaction)}</strong></div>`;
 }
 function claimableAmount(transaction) {
-  return calculateClaimAmount(transaction.amount, Number.isFinite(transaction.claimRatio) ? transaction.claimRatio : 100);
+  return claimableExpenseAmount(transaction);
 }
 function isZeroRatioClaim(transaction) {
   return Number.isFinite(transaction.claimRatio) ? transaction.claimRatio <= 0 : false;
@@ -268,7 +269,8 @@ function claimSelectionRowMarkup(transaction, lockedAccountId) {
   const zeroRatio = isZeroRatioClaim(transaction);
   const blocked = Boolean(lockedAccountId && transaction.accountId !== lockedAccountId) || zeroRatio;
   const ratio = Number.isFinite(transaction.claimRatio) ? transaction.claimRatio : 100;
-  const ratioNote = `<small class="claim-ratio-note">請款比例 ${ratio}%${zeroRatio ? '，比例 0% 無法勾選' : ` · 可請款 ${currency(claimableAmount(transaction))}`}</small>`;
+  const shareNote = transaction.debtDirection === 'receivable' ? ` · 自己負擔 ${currency(ownShareAmount(transaction))}` : '';
+  const ratioNote = `<small class="claim-ratio-note">請款比例 ${ratio}%${shareNote}${zeroRatio ? '，比例 0% 無法勾選' : ` · 可請款 ${currency(claimableAmount(transaction))}`}</small>`;
   return `<label class="claim-selectable ${blocked ? 'claim-selectable--blocked' : ''}"><input type="checkbox" data-claim-select="${transaction.id}" ${selected ? 'checked' : ''} ${blocked ? 'disabled' : ''} aria-label="選擇 ${escapeHTML(transactionTitle(transaction))}${zeroRatio ? '，比例 0% 無法勾選' : ''}" /><div>${queryTransactionRowMarkup(transaction)}${ratioNote}</div></label>`;
 }
 function claimSelectableIds(members, lockedAccountId) {
@@ -800,7 +802,7 @@ function renderSheet() {
   $('#category-section').hidden = form.type !== 'expense';
   $('#single-account-section').hidden = form.type === 'transfer' || reimbursementReadOnly || debtSettlementReadOnly;
   $('#transfer-account-section').hidden = form.type !== 'transfer';
-  $('#planned-claim-toggle').classList.toggle('quick-claim-toggle--hidden', form.type !== 'expense' || reimbursementReadOnly || batchReimbursementSource || Boolean(form.debtDirection));
+  $('#planned-claim-toggle').classList.toggle('quick-claim-toggle--hidden', form.type !== 'expense' || reimbursementReadOnly || batchReimbursementSource);
   $('#claim-submitted-info').hidden = !batchReimbursementSource && !batchReimbursementReadOnly;
   $('#claim-submitted-info').textContent = batchReimbursementSource
     ? '此筆已包含在合併報銷中；修改金額或備註後，合併報銷的金額與項目清單會同步更新。'
@@ -897,11 +899,19 @@ function renderSheet() {
   $$('[data-edit-settlement]').forEach((button) => button.addEventListener('click', () => openSheet(button.dataset.editSettlement)));
 }
 
-function claimRatioPreviewText(amount, ratio) {
-  if (amount <= 0) return '輸入金額後可預覽可請款金額。';
-  if (ratio >= 100) return `合併請款時可全額請款 ${currency(amount)}。`;
+function formOwnShare(form) {
+  return ownShareAmount({ amount: Number(form.amountText) || 0, debtDirection: form.type === 'expense' ? form.debtDirection : null, debtAmount: Number(form.debtAmountText) || 0 });
+}
+function claimRatioPreviewText(form, ratio) {
+  if (!(Number(form.amountText) > 0)) return '輸入金額後可預覽可請款金額。';
+  const amount = formOwnShare(form);
+  if (amount <= 0) return '別人欠全部金額時自己沒有負擔，無法預計請款。';
+  const basis = form.debtDirection === 'receivable'
+    ? `以自己負擔的 ${currency(amount)} 為請款基準。`
+    : form.debtDirection === 'payable' ? `欠款之後仍由自己還，以全額 ${currency(amount)} 為請款基準。` : '';
+  if (ratio >= 100) return `${basis}合併請款時可全額請款 ${currency(amount)}。`;
   if (ratio <= 0) return '比例為 0% 時，這筆無法加入合併請款。';
-  return `合併請款時約可請款 ${currency(calculateClaimAmount(amount, ratio))}（已無條件捨去到十位）。`;
+  return `${basis}合併請款時約可請款 ${currency(calculateClaimAmount(amount, ratio))}（已無條件捨去到十位）。`;
 }
 
 function normaliseClaimRatioPresets(list) {
@@ -945,7 +955,7 @@ function renderClaimRatioSection() {
   if (!form) return;
   const reimbursementReadOnly = form.isReimbursement === true;
   const batchReimbursementSource = !reimbursementReadOnly && form.isBatchReimbursement === true;
-  const visible = form.type === 'expense' && form.isPlannedClaim === true && !reimbursementReadOnly && !batchReimbursementSource && !form.debtDirection;
+  const visible = form.type === 'expense' && form.isPlannedClaim === true && !reimbursementReadOnly && !batchReimbursementSource;
   $('#claim-ratio-section').hidden = !visible;
   if (!visible) return;
   const ratio = Math.min(100, Math.max(0, Number.isFinite(Number(form.claimRatio)) ? Number(form.claimRatio) : 100));
@@ -965,7 +975,7 @@ function renderClaimRatioSection() {
   });
   $('#claim-ratio-custom-field').hidden = matchesPreset;
   $('#claim-ratio-custom-input').value = String(ratio);
-  $('#claim-ratio-preview').textContent = claimRatioPreviewText(Number(form.amountText || 0), ratio);
+  $('#claim-ratio-preview').textContent = claimRatioPreviewText(form, ratio);
 }
 
 function notifyIfSameTransferAccount() {
@@ -996,7 +1006,7 @@ function appendAmount(key) {
     $('#debt-amount-input').value = state.form.debtAmountText;
   }
   if (state.form.type === 'expense' && state.form.isPlannedClaim) {
-    $('#claim-ratio-preview').textContent = claimRatioPreviewText(Number(state.form.amountText) || 0, Number(state.form.claimRatio ?? 100));
+    $('#claim-ratio-preview').textContent = claimRatioPreviewText(state.form, Number(state.form.claimRatio ?? 100));
   }
 }
 
@@ -1077,6 +1087,7 @@ function validationError() {
   if (!Number.isFinite(Number(form.amountText)) || Number(form.amountText) <= 0) return { message: '請輸入大於 0 的金額。', selector: '.number-pad', focusSelector: '.number-pad button' };
   if (form.type === 'expense' && form.reimbursementEnabled && (!Number.isFinite(Number(form.reimbursementAmountText)) || Number(form.reimbursementAmountText) <= 0)) return { message: '請輸入大於 0 的報銷金額。', selector: '#reimbursement-quick-toggle', focusSelector: '#reimbursement-quick-toggle' };
   if (form.type === 'expense' && form.debtDirection && (!Number.isFinite(Number(form.debtAmountText)) || Number(form.debtAmountText) <= 0 || Number(form.debtAmountText) > Number(form.amountText))) return { message: '欠款金額必須大於 0，且不可超過支出金額。', selector: '#debt-amount-field', focusSelector: '#debt-amount-input' };
+  if (form.type === 'expense' && form.isPlannedClaim && formOwnShare(form) <= 0) return { message: '別人欠全部金額時自己沒有負擔，無法預計請款。', selector: '#claim-ratio-section', focusSelector: '#planned-claim-toggle' };
   if (!form.date) return { message: '請選擇日期。', selector: '#date-quick-field', focusSelector: '#date-input' };
   if (form.type === 'transfer') {
     if (!form.sourceAccountId || !form.targetAccountId) return { message: '請選擇來源帳戶與目的帳戶。', selector: '#transfer-account-section', focusSelector: '#transfer-account-section button:not([disabled])' };
@@ -1371,7 +1382,7 @@ async function confirmActionDialog() {
 }
 
 function canMarkPlannedClaim(transaction) {
-  return transaction.type === 'expense' && transaction.isPlannedClaim !== true && !transaction.reimbursementTransactionId && !transaction.debtDirection;
+  return transaction.type === 'expense' && transaction.isPlannedClaim !== true && !transaction.reimbursementTransactionId && ownShareAmount(transaction) > 0;
 }
 function requestMarkSubcategoryPlannedClaims() {
   const candidates = state.subcategoryClaimCandidates;
@@ -1380,7 +1391,7 @@ function requestMarkSubcategoryPlannedClaims() {
   const categoryName = $('#query-category').selectedOptions[0]?.textContent.replace('（已刪除）', '') || '此子類別';
   showActionDialog({
     title: '全部加入預計請款？',
-    message: `將「${categoryName}」目前查詢結果中 ${candidates.length} 筆尚未請款的支出（合計 ${currency(total)}）標記為預計請款，請款比例沿用各筆原本的設定（未設定則為 100%）。已報銷、已在預計請款中或屬於欠款的支出不會被變更。`,
+    message: `將「${categoryName}」目前查詢結果中 ${candidates.length} 筆尚未請款的支出（合計 ${currency(total)}）標記為預計請款，請款比例沿用各筆原本的設定（未設定則為 100%）。已報銷、已在預計請款中，或別人欠全部金額的支出不會被變更；有欠款的支出以自己負擔的金額為請款基準。`,
     confirmLabel: '確認加入',
     onConfirm: markSubcategoryPlannedClaims,
   });
@@ -1735,7 +1746,6 @@ function initialiseEvents() {
   $$('[data-debt-direction]').forEach((button) => button.addEventListener('click', () => {
     if (!state.form || !['expense', 'debt'].includes(state.form.type)) return;
     state.form.debtDirection = button.dataset.debtDirection || null;
-    state.form.isPlannedClaim = false;
     state.form.reimbursementEnabled = false;
     if (state.form.type === 'expense' && state.form.debtDirection && !state.form.debtAmountText) state.form.debtAmountText = state.form.amountText;
     renderSheet();
@@ -1771,7 +1781,7 @@ function initialiseEvents() {
       button.setAttribute('aria-pressed', String(active));
     });
     $('#claim-ratio-options [data-claim-ratio-custom]')?.classList.toggle('chip--active', !state.claimRatioPresets.includes(ratio));
-    $('#claim-ratio-preview').textContent = claimRatioPreviewText(Number(state.form.amountText || 0), ratio);
+    $('#claim-ratio-preview').textContent = claimRatioPreviewText(state.form, ratio);
   });
   $('#debt-amount-input').addEventListener('click', () => openAmountEditor('debtAmountText', state.form?.debtDirection === 'receivable' ? '別人欠我的金額' : '我欠別人的金額'));
   $('#close-amount-editor').addEventListener('click', closeAmountEditor);

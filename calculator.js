@@ -53,6 +53,17 @@ export function calculateClaimAmount(amount, ratioPercent) {
   return quotient * 10;
 }
 
+// 支出中最後由自己負擔的金額：「別人欠我」扣掉對方應付的部分；「我欠別人」之後仍由自己還清，以全額計。
+export function ownShareAmount(expense) {
+  const amount = Number(expense.amount);
+  if (expense.debtDirection !== 'receivable') return amount;
+  return Math.max(Math.round((amount - Number(expense.debtAmount || 0)) * 100) / 100, 0);
+}
+
+export function claimableExpenseAmount(expense) {
+  return calculateClaimAmount(ownShareAmount(expense), expense.claimRatio ?? 100);
+}
+
 export function updateExpression(expression, key, { maxLength = 32 } = {}) {
   let next = String(expression || '');
   if (key === 'AC') return { expression: '', ...calculateExpression('') };
