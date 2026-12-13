@@ -129,6 +129,7 @@ export async function runStage8Tests() {
   await test('高頻記帳、首次使用、驗證與返回流程已完成便利性改善', async () => {
     const [app, dataLayer, html, css, requirements, uxNotes] = await Promise.all([read('app.js'), read('data-layer.js'), read('index.html'), read('styles.css'), read('PROJECT_REQUIREMENTS.md'), read('UX_IMPROVEMENTS.md')]);
     assert(html.indexOf('class="number-pad"') > html.indexOf('id="category-section"') && html.includes('id="quick-entry-panel"'), '數字鍵盤未整合到底部快速操作區。');
+    assert(/\.toast\s*\{[^}]*\btop:/.test(css) && !/\.toast\s*\{[^}]*\bbottom:/.test(css) && /\.toast\s*\{[^}]*pointer-events:\s*none/.test(css), '提示訊息不應出現在底部「記帳」按鈕上方，且不可攔截點擊，以免妨礙連續記帳。');
     assert(html.indexOf('id="transaction-type-cycle"') > html.indexOf('id="quick-entry-panel"') && app.includes("const types = ['expense', 'income', 'transfer', 'debt']"), '交易類型單鍵循環切換未放在底部操作區。');
     assert(html.includes('id="operator-cycle"') && html.includes('data-key="operator-cycle"') && app.includes("const operators = ['+', '-', '×', '÷']"), '四則運算沒有合併為可循環切換的單一按鍵。');
     assert(!html.includes('data-key="AC"') && !html.includes('data-key="="') && html.indexOf('data-key="backspace"') < html.indexOf('id="transaction-type-cycle"'), '已移除的 AC、等號或重新配置的刪除鍵仍不符合精簡版面。');

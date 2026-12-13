@@ -355,7 +355,7 @@ textarea { padding: 11px; resize: vertical; }
 .action-dialog h2 { margin-bottom: 8px; }
 .action-dialog p { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .action-dialog > div { display: flex; justify-content: end; gap: 8px; }
-.toast { position: fixed; z-index: 20; right: 20px; bottom: calc(var(--nav-height) + 28px + env(safe-area-inset-bottom)); left: 20px; max-width: 440px; margin: auto; padding: 12px 14px; border: 1px solid #49675c; border-radius: 12px; background: #0f2019; color: #e1fff0; box-shadow: 0 8px 22px rgba(0, 0, 0, .35); font-size: 14px; text-align: center; }
+.toast { position: fixed; z-index: 20; top: calc(12px + env(safe-area-inset-top)); right: 20px; left: 20px; pointer-events: none; max-width: 440px; margin: auto; padding: 12px 14px; border: 1px solid #49675c; border-radius: 12px; background: #0f2019; color: #e1fff0; box-shadow: 0 8px 22px rgba(0, 0, 0, .35); font-size: 14px; text-align: center; }
 
 @media (min-width: 700px) {
   .app-content { padding-right: 24px; padding-left: 24px; }

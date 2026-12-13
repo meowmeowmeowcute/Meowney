@@ -1,13 +1,13 @@
-const CACHE_NAME = 'meowney-app-shell-v68';
+const CACHE_NAME = 'meowney-app-shell-v69';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=68',
-  './app.js?v=68',
-  './calculator.js?v=68',
-  './data-layer.js?v=68',
-  './query-logic.js?v=68',
-  './backup-format.js?v=68',
+  './styles.css?v=69',
+  './app.js?v=69',
+  './calculator.js?v=69',
+  './data-layer.js?v=69',
+  './query-logic.js?v=69',
+  './backup-format.js?v=69',
   './manifest.webmanifest',
   './icons/meowney-192.png',
   './icons/meowney-512.png',
