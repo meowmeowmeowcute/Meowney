@@ -1,5 +1,5 @@
-import { DIRECT_EXPENSE_PARENT_CATEGORY_NAME } from './data-layer.js?v=69';
-import { claimableExpenseAmount } from './calculator.js?v=69';
+import { DIRECT_EXPENSE_PARENT_CATEGORY_NAME } from './data-layer.js?v=70';
+import { claimableExpenseAmount } from './calculator.js?v=70';
 
 export const BACKUP_FORMAT = 'meowney-backup';
 export const BACKUP_VERSION = 1;

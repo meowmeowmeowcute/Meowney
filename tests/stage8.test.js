@@ -151,6 +151,16 @@ export async function runStage8Tests() {
     assert(app.includes("history.pushState({ meowney: true") && app.includes("window.addEventListener('popstate'") && app.includes('restoreHistoryView'), '應用內返回層級未建立。');
     assert(requirements.includes('操作便利性改善確認') && uxNotes.includes('尚未實作，等待後續決定'), '便利性規格或追蹤文件未更新。');
   });
+  await test('匯入資料放進 HTML 屬性前必須跳脫引號，識別碼也不例外', async () => {
+    const app = await read('app.js');
+    const source = app.match(/const HTML_ESCAPES[\s\S]*?function escapeHTML\([\s\S]*?\n\}/)?.[0];
+    assert(source && !source.includes('document.'), 'escapeHTML 不應依賴 innerHTML 序列化（不會跳脫引號）。');
+    const escapeHTML = new Function(`${source}; return escapeHTML;`)();
+    assert(escapeHTML(`"'<b>&`) === '&quot;&#39;&lt;b&gt;&amp;' && escapeHTML() === '' && escapeHTML(null) === '' && escapeHTML(0) === '0', 'escapeHTML 沒有完整跳脫屬性值需要的字元。');
+    const raw = app.match(/="\$\{[\w.]*(?:\.id|Id|\.ids\.join\(','\))\}"/g) || [];
+    assert(!raw.length, `識別碼未跳脫就放進 HTML 屬性：${raw.join('、')}`);
+    assert(!app.includes('template-picker-row--${template.type}'), '範本類型來自備份檔，未跳脫就放進 class。');
+  });
   await test('交付文件、離線資源與標準測試入口均已存在', async () => {
     for (const file of ['README.md', 'manifest.webmanifest', 'service-worker.js', 'backup-format.js', 'tests/run-node-tests.mjs']) {
       await access(new URL(file, root), constants.R_OK);

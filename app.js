@@ -1,7 +1,7 @@
-import { calculateDebtRemaining, DIRECT_EXPENSE_PARENT_CATEGORY_NAME, groupReimbursementItems, MeowneyRepository } from './data-layer.js?v=69';
-import { incomeExpenseAmount, parentCategoryBreakdown, runTransactionQuery, subcategorySummary } from './query-logic.js?v=69';
-import { calculateClaimAmount, calculateExpression, claimableExpenseAmount, ownShareAmount, updateExpression } from './calculator.js?v=69';
-import { createBackup, exportTransactionsCsv, parseBackupText, planCsvImport } from './backup-format.js?v=69';
+import { calculateDebtRemaining, DIRECT_EXPENSE_PARENT_CATEGORY_NAME, groupReimbursementItems, MeowneyRepository } from './data-layer.js?v=70';
+import { incomeExpenseAmount, parentCategoryBreakdown, runTransactionQuery, subcategorySummary } from './query-logic.js?v=70';
+import { calculateClaimAmount, calculateExpression, claimableExpenseAmount, ownShareAmount, updateExpression } from './calculator.js?v=70';
+import { createBackup, exportTransactionsCsv, parseBackupText, planCsvImport } from './backup-format.js?v=70';
 
 const DEFAULT_CLAIM_RATIO_PRESETS = [66, 100];
 
@@ -42,10 +42,10 @@ const todayValue = () => localDateValue();
 const timeValue = () => new Date().toTimeString().slice(0, 5);
 const byDateTime = (left, right) => `${right.date}T${right.time}`.localeCompare(`${left.date}T${left.time}`);
 
-function escapeHTML(value = '') {
-  const element = document.createElement('div');
-  element.textContent = value;
-  return element.innerHTML;
+// 文字內容與屬性值共用，因此引號也必須跳脫（element.innerHTML 不會處理引號）。
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
 }
 
 function formatDate(date) {
@@ -134,7 +134,7 @@ function renderAccounts() {
   }
   $('#account-list').innerHTML = state.accounts.map((account) => {
     const selected = account.id === state.selectedAccountId;
-    return `<button class="account-card ${selected ? 'account-card--selected' : ''}" type="button" data-account-filter="${account.id}" aria-pressed="${selected}" aria-label="${escapeHTML(account.name)}，餘額 ${currency(getBalance(account))}${selected ? '，目前僅顯示此帳戶紀錄；再次點選顯示全部' : '，點選只顯示此帳戶紀錄'}">
+    return `<button class="account-card ${selected ? 'account-card--selected' : ''}" type="button" data-account-filter="${escapeHTML(account.id)}" aria-pressed="${selected}" aria-label="${escapeHTML(account.name)}，餘額 ${currency(getBalance(account))}${selected ? '，目前僅顯示此帳戶紀錄；再次點選顯示全部' : '，點選只顯示此帳戶紀錄'}">
       <span>${escapeHTML(account.name)}</span><strong>${currency(getBalance(account))}</strong><i>${selected ? '篩選中' : '查看紀錄'}</i>
     </button>`;
   }).join('');
@@ -271,7 +271,7 @@ function claimSelectionRowMarkup(transaction, lockedAccountId) {
   const ratio = Number.isFinite(transaction.claimRatio) ? transaction.claimRatio : 100;
   const shareNote = transaction.debtDirection === 'receivable' ? ` · 自己負擔 ${currency(ownShareAmount(transaction))}` : '';
   const ratioNote = `<small class="claim-ratio-note">請款比例 ${ratio}%${shareNote}${zeroRatio ? '，比例 0% 無法勾選' : ` · 可請款 ${currency(claimableAmount(transaction))}`}</small>`;
-  return `<label class="claim-selectable ${blocked ? 'claim-selectable--blocked' : ''}"><input type="checkbox" data-claim-select="${transaction.id}" ${selected ? 'checked' : ''} ${blocked ? 'disabled' : ''} aria-label="選擇 ${escapeHTML(transactionTitle(transaction))}${zeroRatio ? '，比例 0% 無法勾選' : ''}" /><div>${queryTransactionRowMarkup(transaction)}${ratioNote}</div></label>`;
+  return `<label class="claim-selectable ${blocked ? 'claim-selectable--blocked' : ''}"><input type="checkbox" data-claim-select="${escapeHTML(transaction.id)}" ${selected ? 'checked' : ''} ${blocked ? 'disabled' : ''} aria-label="選擇 ${escapeHTML(transactionTitle(transaction))}${zeroRatio ? '，比例 0% 無法勾選' : ''}" /><div>${queryTransactionRowMarkup(transaction)}${ratioNote}</div></label>`;
 }
 function claimSelectableIds(members, lockedAccountId) {
   return members
@@ -286,7 +286,7 @@ function claimGroupRowMarkup(group, members, lockedAccountId, openKey) {
   const claimable = members.filter((transaction) => !isZeroRatioClaim(transaction)).reduce((total, transaction) => total + claimableAmount(transaction), 0);
   const accountNames = [...new Set(members.map((transaction) => transaction.accountName))].join('、');
   return `<div class="claim-group">
-    <label class="claim-selectable ${blocked ? 'claim-selectable--blocked' : ''}"><input type="checkbox" data-claim-group="${group.ids.join(',')}" ${allSelected ? 'checked' : ''} ${!allSelected && selectedCount ? 'data-indeterminate="true"' : ''} ${blocked ? 'disabled' : ''} aria-label="選擇${escapeHTML(group.label)}全部 ${group.count} 筆" /><div>
+    <label class="claim-selectable ${blocked ? 'claim-selectable--blocked' : ''}"><input type="checkbox" data-claim-group="${escapeHTML(group.ids.join(','))}" ${allSelected ? 'checked' : ''} ${!allSelected && selectedCount ? 'data-indeterminate="true"' : ''} ${blocked ? 'disabled' : ''} aria-label="選擇${escapeHTML(group.label)}全部 ${group.count} 筆" /><div>
       <div class="query-row"><div><b>${escapeHTML(group.label)}</b><span>${group.count} 筆 · ${escapeHTML(formatDateRange(group.firstDate, group.lastDate))} · ${escapeHTML(accountNames)}</span></div><strong class="expense">-${currency(group.originalAmount)}</strong></div>
       <small class="claim-ratio-note">已選 ${selectedCount}/${group.count} 筆 · 可請款 ${currency(claimable)}</small>
     </div></label>
@@ -344,7 +344,7 @@ function renderClaimSelection(transactions, { prepare = false } = {}) {
         ${claimRowsMarkup(transactions, null, 'all')}
       </section>`
       : claimAccountGroups(transactions).map((group) => `<section class="claim-account-group" aria-label="${escapeHTML(group.accountName)}待報銷項目">
-      <header class="claim-account-group__heading"><span><b>${escapeHTML(group.accountName)}</b><small>${group.transactions.length} 筆 · 可請款合計 ${currency(group.transactions.reduce((total, transaction) => total + claimableAmount(transaction), 0))}</small></span><button class="button button--secondary" type="button" data-select-claim-account="${group.accountId}">${lockedAccountId && lockedAccountId !== group.accountId ? '改選此帳戶' : '全選此帳戶'}</button></header>
+      <header class="claim-account-group__heading"><span><b>${escapeHTML(group.accountName)}</b><small>${group.transactions.length} 筆 · 可請款合計 ${currency(group.transactions.reduce((total, transaction) => total + claimableAmount(transaction), 0))}</small></span><button class="button button--secondary" type="button" data-select-claim-account="${escapeHTML(group.accountId)}">${lockedAccountId && lockedAccountId !== group.accountId ? '改選此帳戶' : '全選此帳戶'}</button></header>
       ${claimRowsMarkup(group.transactions, lockedAccountId, group.accountId)}
     </section>`).join('');
   updateClaimActionLabel();
@@ -398,7 +398,7 @@ function renderTransactions() {
     const relativeLabel = relativeDateLabel(date);
     return `<section class="date-group" aria-label="${formatDate(date)}${relativeLabel ? `，${relativeLabel}` : ''}交易">
       <header class="date-group__header"><h3>${formatDate(date)}${relativeLabel ? `<small>${relativeLabel}</small>` : ''}</h3><strong class="${net > 0 ? 'positive' : net < 0 ? 'negative' : ''}">${net === 0 ? currency(0) : signedCurrency(net)}</strong></header>
-      ${records.map((transaction) => `<button class="transaction-row" type="button" data-edit-id="${transaction.id}" aria-label="${transaction.type === 'debt-settlement' ? '查看' : '編輯'} ${escapeHTML(transactionTitle(transaction))} ${transactionAmountText(transaction)}${transaction.isBatchReimbursement === true ? '，查看已報銷項目' : transaction.type !== 'debt-settlement' && transaction.note ? `，備註 ${escapeHTML(transaction.note)}` : ''}">
+      ${records.map((transaction) => `<button class="transaction-row" type="button" data-edit-id="${escapeHTML(transaction.id)}" aria-label="${transaction.type === 'debt-settlement' ? '查看' : '編輯'} ${escapeHTML(transactionTitle(transaction))} ${transactionAmountText(transaction)}${transaction.isBatchReimbursement === true ? '，查看已報銷項目' : transaction.type !== 'debt-settlement' && transaction.note ? `，備註 ${escapeHTML(transaction.note)}` : ''}">
         <span class="transaction-icon" aria-hidden="true">${transactionIcon(transaction)}</span>
         <span class="transaction-details">${transactionTitleMarkup(transaction)}<span>${escapeHTML(transactionMeta(transaction))}</span>${transactionNoteMarkup(transaction)}${transactionClaimNoteMarkup(transaction)}</span>
         <strong class="transaction-amount ${transaction.type}">${transactionAmountText(transaction)}</strong>
@@ -426,7 +426,7 @@ function renderDebtOverview() {
     const relationship = source.type === 'debt'
       ? source.debtDirection === 'payable' ? '借入待還' : '借出待收'
       : source.debtDirection === 'payable' ? '我欠別人' : '別人欠我';
-    return `<button type="button" data-open-debt="${source.id}"><span><b>${escapeHTML(source.note)}</b><small>${relationship} · ${escapeHTML(source.accountName)}</small></span><strong>${source.debtDirection === 'payable' ? '-' : '+'}${currency(remaining)}</strong></button>`;
+    return `<button type="button" data-open-debt="${escapeHTML(source.id)}"><span><b>${escapeHTML(source.note)}</b><small>${relationship} · ${escapeHTML(source.accountName)}</small></span><strong>${source.debtDirection === 'payable' ? '-' : '+'}${currency(remaining)}</strong></button>`;
   }).join('');
   $$('[data-open-debt]').forEach((button) => button.addEventListener('click', () => openSheet(button.dataset.openDebt)));
 }
@@ -466,7 +466,7 @@ function templateSummary(template) {
 function templatePickerRowMarkup(template) {
   const broken = !templateIsValid(template);
   const plannedClaim = template.type === 'expense' && template.isPlannedClaim === true;
-  return `<button class="template-picker-row template-picker-row--${template.type} ${broken ? 'template-picker-row--broken' : ''}" type="button" data-use-template="${template.id}" aria-label="${escapeHTML(template.name)}${broken ? '，帳戶或類別已刪除，請於設定處理此範本' : ''}${plannedClaim ? '，將標記為預計請款' : ''}">
+  return `<button class="template-picker-row template-picker-row--${escapeHTML(template.type)} ${broken ? 'template-picker-row--broken' : ''}" type="button" data-use-template="${escapeHTML(template.id)}" aria-label="${escapeHTML(template.name)}${broken ? '，帳戶或類別已刪除，請於設定處理此範本' : ''}${plannedClaim ? '，將標記為預計請款' : ''}">
     <span><b>${escapeHTML(template.name)}</b>${broken ? '<small>帳戶或類別已刪除</small>' : plannedClaim ? '<small class="transaction-kind--planned">預計請款</small>' : ''}</span>
     <strong>${currency(template.amount)}</strong>
   </button>`;
@@ -524,7 +524,7 @@ function renderTemplateManager() {
   const list = $('#template-manager-list');
   if (!list) return;
   list.innerHTML = state.templates.length
-    ? state.templates.map((template) => `<div class="manager-row"><span class="manager-row__text"><b>${escapeHTML(template.name)}</b><small>${escapeHTML(templateSummary(template))}</small></span><button class="manager-action" type="button" data-edit-template="${template.id}">編輯</button><button class="manager-action manager-action--danger" type="button" data-delete-template="${template.id}">刪除</button></div>`).join('')
+    ? state.templates.map((template) => `<div class="manager-row"><span class="manager-row__text"><b>${escapeHTML(template.name)}</b><small>${escapeHTML(templateSummary(template))}</small></span><button class="manager-action" type="button" data-edit-template="${escapeHTML(template.id)}">編輯</button><button class="manager-action manager-action--danger" type="button" data-delete-template="${escapeHTML(template.id)}">刪除</button></div>`).join('')
     : '<p class="manager-empty">尚無範本。可在記帳面板填好交易後，點選「另存為範本」加入，或點右上角「新增」建立。</p>';
   $$('[data-delete-template]').forEach((button) => button.addEventListener('click', () => deleteTemplate(button.dataset.deleteTemplate)));
   $$('[data-edit-template]').forEach((button) => button.addEventListener('click', () => showTemplateForm(state.templates.find((template) => template.id === button.dataset.editTemplate))));
@@ -587,17 +587,17 @@ async function saveCurrentFormAsTemplate() {
 function renderSettings() {
   const parentName = (id) => state.categories.find((parent) => parent.id === id)?.name || '已刪除母類別';
   $('#account-manager-list').innerHTML = state.accounts.length
-    ? state.accounts.map((account) => `<div class="manager-row"><span class="manager-row__text"><b>${escapeHTML(account.name)}</b><small>初始餘額 ${currency(account.initialBalance)}</small></span><button class="manager-action" type="button" data-edit-account="${account.id}">編輯</button><button class="manager-action manager-action--danger" type="button" data-delete-account="${account.id}">刪除</button></div>`).join('')
+    ? state.accounts.map((account) => `<div class="manager-row"><span class="manager-row__text"><b>${escapeHTML(account.name)}</b><small>初始餘額 ${currency(account.initialBalance)}</small></span><button class="manager-action" type="button" data-edit-account="${escapeHTML(account.id)}">編輯</button><button class="manager-action manager-action--danger" type="button" data-delete-account="${escapeHTML(account.id)}">刪除</button></div>`).join('')
     : '<p class="manager-empty">尚無帳戶。</p>';
   $('#parent-category-manager-list').innerHTML = state.categories.length
-    ? state.categories.map((parent) => `<div class="manager-row"><span class="manager-row__text"><b>${escapeHTML(parent.name)}</b><small>${parent.children.length} 個子類別</small></span><button class="manager-action" type="button" data-edit-parent="${parent.id}">編輯</button><button class="manager-action manager-action--danger" type="button" data-delete-parent="${parent.id}">刪除</button></div>`).join('')
+    ? state.categories.map((parent) => `<div class="manager-row"><span class="manager-row__text"><b>${escapeHTML(parent.name)}</b><small>${parent.children.length} 個子類別</small></span><button class="manager-action" type="button" data-edit-parent="${escapeHTML(parent.id)}">編輯</button><button class="manager-action manager-action--danger" type="button" data-delete-parent="${escapeHTML(parent.id)}">刪除</button></div>`).join('')
     : '<p class="manager-empty">尚無母類別。</p>';
   const subcategories = state.categories.flatMap((parent) => parent.children.map((child) => ({ ...child, parentId: parent.id, parentName: parent.name })));
   $('#subcategory-manager-list').innerHTML = subcategories.length
-    ? subcategories.map((subcategory) => `<div class="manager-row"><span class="manager-row__text"><b>${escapeHTML(subcategory.name)}</b><small>${escapeHTML(parentName(subcategory.parentId))}</small></span><button class="manager-action" type="button" data-edit-subcategory="${subcategory.id}">編輯</button><button class="manager-action manager-action--danger" type="button" data-delete-subcategory="${subcategory.id}">刪除</button></div>`).join('')
+    ? subcategories.map((subcategory) => `<div class="manager-row"><span class="manager-row__text"><b>${escapeHTML(subcategory.name)}</b><small>${escapeHTML(parentName(subcategory.parentId))}</small></span><button class="manager-action" type="button" data-edit-subcategory="${escapeHTML(subcategory.id)}">編輯</button><button class="manager-action manager-action--danger" type="button" data-delete-subcategory="${escapeHTML(subcategory.id)}">刪除</button></div>`).join('')
     : '<p class="manager-empty">尚無子類別。</p>';
-  $('#subcategory-parent-input').innerHTML = state.categories.map((parent) => `<option value="${parent.id}">${escapeHTML(parent.name)}</option>`).join('');
-  $('#batch-reimbursement-account-select').innerHTML = `<option value="">不指定（沿用原支出帳戶）</option>${state.accounts.map((account) => `<option value="${account.id}">${escapeHTML(account.name)}</option>`).join('')}`;
+  $('#subcategory-parent-input').innerHTML = state.categories.map((parent) => `<option value="${escapeHTML(parent.id)}">${escapeHTML(parent.name)}</option>`).join('');
+  $('#batch-reimbursement-account-select').innerHTML = `<option value="">不指定（沿用原支出帳戶）</option>${state.accounts.map((account) => `<option value="${escapeHTML(account.id)}">${escapeHTML(account.name)}</option>`).join('')}`;
   $('#batch-reimbursement-account-select').value = state.batchReimbursementAccountId || '';
   renderClaimRatioPresetManager();
   renderTemplateManager();
@@ -867,15 +867,15 @@ function renderSheet() {
   $('#save-transaction').hidden = debtSettlementReadOnly;
   $('#save-transaction').disabled = batchReimbursementReadOnly;
   $('#save-as-template').hidden = !['expense', 'income', 'transfer'].includes(form.type) || reimbursementReadOnly || batchReimbursementSource || debtSettlementReadOnly || Boolean(form.debtDirection);
-  $('#parent-options').innerHTML = state.categories.map((parent) => `<button type="button" class="parent-tab ${parent.id === form.parentId ? 'parent-tab--active' : ''}" data-parent-id="${parent.id}" aria-pressed="${parent.id === form.parentId}">${escapeHTML(parent.name)}</button>`).join('');
+  $('#parent-options').innerHTML = state.categories.map((parent) => `<button type="button" class="parent-tab ${parent.id === form.parentId ? 'parent-tab--active' : ''}" data-parent-id="${escapeHTML(parent.id)}" aria-pressed="${parent.id === form.parentId}">${escapeHTML(parent.name)}</button>`).join('');
   const parent = selectedParent();
   $('#category-guidance').textContent = parent?.allowsDirectExpense ? '「其他」不需要子類別' : '先選母類別，再選子類別';
   $('#category-options').innerHTML = parent?.allowsDirectExpense
     ? '<span class="category-empty">「其他」不需要子類別</span>'
     : parent
-      ? parent.children.map((category) => `<button type="button" class="category-tile ${category.id === form.categoryId ? 'category-tile--active' : ''}" data-category-id="${category.id}" aria-pressed="${category.id === form.categoryId}"><span>${escapeHTML(category.name)}</span></button>`).join('')
+      ? parent.children.map((category) => `<button type="button" class="category-tile ${category.id === form.categoryId ? 'category-tile--active' : ''}" data-category-id="${escapeHTML(category.id)}" aria-pressed="${category.id === form.categoryId}"><span>${escapeHTML(category.name)}</span></button>`).join('')
     : '<span class="category-empty">請先選擇母類別</span>';
-  const accountChips = (attribute, selectedId) => state.accounts.map((account) => `<button type="button" class="chip ${account.id === selectedId ? 'chip--active' : ''}" ${attribute}="${account.id}">${escapeHTML(account.name)}</button>`).join('');
+  const accountChips = (attribute, selectedId) => state.accounts.map((account) => `<button type="button" class="chip ${account.id === selectedId ? 'chip--active' : ''}" ${attribute}="${escapeHTML(account.id)}">${escapeHTML(account.name)}</button>`).join('');
   $('#account-options').innerHTML = accountChips('data-account-id', form.accountId);
   $('#source-account-options').innerHTML = accountChips('data-source-account-id', form.sourceAccountId);
   $('#target-account-options').innerHTML = accountChips('data-target-account-id', form.targetAccountId);
@@ -884,7 +884,7 @@ function renderSheet() {
   const remaining = source ? calculateDebtRemaining(source, state.transactions) : 0;
   $('#debt-status-details').hidden = !source;
   $('#debt-remaining').textContent = source ? `未結清 ${currency(remaining)}` : '';
-  $('#debt-settlement-history').innerHTML = settlements.length ? settlements.map((item) => `<button type="button" data-edit-settlement="${item.id}"><span>${item.debtDirection === 'payable' ? '已還款' : '已收款'} · ${item.date}<small>查看／刪除</small></span><strong>${currency(item.amount)}</strong></button>`).join('') : '<p>尚無還款或收款紀錄。</p>';
+  $('#debt-settlement-history').innerHTML = settlements.length ? settlements.map((item) => `<button type="button" data-edit-settlement="${escapeHTML(item.id)}"><span>${item.debtDirection === 'payable' ? '已還款' : '已收款'} · ${item.date}<small>查看／刪除</small></span><strong>${currency(item.amount)}</strong></button>`).join('') : '<p>尚無還款或收款紀錄。</p>';
   $('#debt-settlement-accounts').innerHTML = accountChips('data-settlement-account-id', form.settlementAccountId);
   $('#save-debt-settlement').disabled = remaining <= 0;
   $('#save-debt-settlement').textContent = remaining <= 0 ? '已結清' : form.debtDirection === 'payable' ? '登記還款' : '登記收款';
@@ -1245,7 +1245,7 @@ function refreshQueryOptions() {
     if (transaction.parentId && !parents.has(transaction.parentId)) parents.set(transaction.parentId, { id: transaction.parentId, name: transaction.parentName || '已刪除母類別', active: false });
     if (transaction.categoryId && !categories.has(transaction.categoryId)) categories.set(transaction.categoryId, { id: transaction.categoryId, parentId: transaction.parentId, parentName: transaction.parentName || '已刪除母類別', name: transaction.categoryName || '已刪除子類別', active: false });
   });
-  const optionMarkup = (items, label) => items.map((item) => `<option value="${item.id}">${escapeHTML(label(item))}${item.active ? '' : '（已刪除）'}</option>`).join('');
+  const optionMarkup = (items, label) => items.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(label(item))}${item.active ? '' : '（已刪除）'}</option>`).join('');
   $('#query-account').innerHTML = `<option value="all">所有帳戶</option>${optionMarkup([...accounts.values()], (item) => item.name)}`;
   $('#query-parent').innerHTML = `<option value="all">所有母類別</option>${optionMarkup([...parents.values()], (item) => item.name)}`;
   const categoryItems = [...categories.values()].filter((item) => selected.parent === 'all' || item.parentId === selected.parent);
@@ -1574,12 +1574,12 @@ function hideManagerForms() {
 }
 
 function accountOptionsMarkup() {
-  return state.accounts.map((account) => `<option value="${account.id}">${escapeHTML(account.name)}</option>`).join('');
+  return state.accounts.map((account) => `<option value="${escapeHTML(account.id)}">${escapeHTML(account.name)}</option>`).join('');
 }
 
 function populateTemplateSubcategoryOptions(parentId) {
   const parent = state.categories.find((item) => item.id === parentId);
-  $('#template-subcategory-input').innerHTML = (parent?.children || []).map((child) => `<option value="${child.id}">${escapeHTML(child.name)}</option>`).join('');
+  $('#template-subcategory-input').innerHTML = (parent?.children || []).map((child) => `<option value="${escapeHTML(child.id)}">${escapeHTML(child.name)}</option>`).join('');
 }
 
 function updateTemplateFormFields() {
@@ -1601,7 +1601,7 @@ function showTemplateForm(template = null) {
   $('#template-account-input').innerHTML = accounts;
   $('#template-source-account-input').innerHTML = accounts;
   $('#template-target-account-input').innerHTML = accounts;
-  $('#template-parent-input').innerHTML = state.categories.map((parent) => `<option value="${parent.id}">${escapeHTML(parent.name)}</option>`).join('');
+  $('#template-parent-input').innerHTML = state.categories.map((parent) => `<option value="${escapeHTML(parent.id)}">${escapeHTML(parent.name)}</option>`).join('');
   $('#template-form-id').value = template?.id || '';
   $('#template-name-input').value = template?.name || '';
   $('#template-type-input').value = template?.type || 'expense';
